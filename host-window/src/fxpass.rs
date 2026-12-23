@@ -440,15 +440,15 @@ impl<'a> Wreck<'a> {
     }
 }
 
-/// The plates from the lowest up, for each: x, y, height, size; its turn, and what its torn edge is made of; colour, heat. The blue of one
-/// that is drawn over explosions is below 0.
+/// The plates from the lowest up, for each: x, y, height, size; its turn, and what its torn edge is made of; colour, heat, which for a
+/// cartridge case is how thick it is, below 0. The blue of one that is drawn over explosions is below 0.
 fn shards(shards: &[Shard]) -> Vec<f32> {
     let mut by: Vec<&Shard> = shards.iter().collect();
     by.sort_by(|a, b| a.h.total_cmp(&b.h));
     let one = |s: &&Shard| {
         let seed = (s.size * 0.731 + s.rgb[0] * 5.13 + s.rgb[1] * 9.71 + s.rgb[2] * 3.37).fract();
         let blue = if s.over { -s.rgb[2].max(1e-9) } else { s.rgb[2].max(0.0) };
-        [s.at[0], s.at[1], s.h, s.size.max(0.0), s.turn[0], s.turn[1], s.turn[2], seed, s.rgb[0], s.rgb[1], blue, s.heat.clamp(0.0, 1.0)]
+        [s.at[0], s.at[1], s.h, s.size.max(0.0), s.turn[0], s.turn[1], s.turn[2], seed, s.rgb[0], s.rgb[1], blue, if s.round > 0.0 { -s.round.min(1.0) } else { s.heat.clamp(0.0, 1.0) }]
     };
     by.iter().flat_map(one).collect()
 }

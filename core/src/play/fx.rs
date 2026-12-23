@@ -85,7 +85,8 @@ pub struct Flare {
 }
 
 /// A flying piece of wreckage: a small solid plate, `size` long, turned by the angles (radians, about the map's x, y and z axes), lit
-/// and shadowed as the models are. `heat` from 0 to 1 makes it glow. The game's explosions hide it, unless it is `over` them.
+/// and shadowed as the models are. `heat` from 0 to 1 makes it glow. The game's explosions hide it, unless it is `over` them. With a `round` over 0 it is a cartridge case: turned from metal, its
+/// base at one end of its length and its open mouth at the other, and as thick as that part of its length.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shard {
     pub x: f32,
@@ -96,6 +97,7 @@ pub struct Shard {
     pub rgb: [f32; 3],
     pub heat: f32,
     pub over: bool,
+    pub round: f32,
 }
 
 /// Draws a unit `up` pixels of height above where it is. Only its picture moves: the unit in the match stays where it is.

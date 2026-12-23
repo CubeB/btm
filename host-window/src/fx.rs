@@ -117,6 +117,8 @@ pub struct Shard {
     pub heat: f32,
     /// Drawn over the pictures that `BLAST` marks, which hide the others.
     pub over: bool,
+    /// Over 0 it is no plate but a cartridge case, and as thick as this part of its length.
+    pub round: f32,
 }
 
 /// Shadows cast from `FxFrame::shape`.

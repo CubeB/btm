@@ -496,7 +496,7 @@ fn a_flare_is_in_the_world_only_and_many_leave_a_picture() {
 }
 
 fn shard(at: [f32; 2], h: f32, heat: f32) -> Shard {
-    Shard { at, h, size: 26.0, turn: [0.0; 3], rgb: [0.9; 3], heat, over: false }
+    Shard { at, h, size: 26.0, turn: [0.0; 3], rgb: [0.9; 3], heat, over: false, round: 0.0 }
 }
 
 #[test]
@@ -562,6 +562,51 @@ fn an_explosion_hides_the_wreckage_behind_it() {
     let seen = with(&mut g, &fx);
     assert!(seen.iter().zip(&none).any(|(a, b)| a.abs_diff(*b) > 20));
     assert_eq!(with(&mut g, &frame()), plain);
+}
+
+#[test]
+fn a_cartridge_case_is_round_with_a_rim_a_neck_and_a_dark_mouth() {
+    let Some(mut g) = gpu() else { return };
+    let plain = convert(&mut g, &[GRAY as u8; W * H]);
+    let mut draw = |turn: [f32; 3]| {
+        let s = Shard { size: 60.0, turn, rgb: [1.0, 0.7, 0.25], round: 0.4, ..shard([300.0, 140.0], 150.0, 0.0) };
+        let out = with(&mut g, &FxFrame { shards: vec![s], ..frame() });
+        let on = changed(&out, &plain);
+        (out, on)
+    };
+    // on its side, the base in the west: the rim is thicker than the body, and the body than the neck
+    let (out, on) = draw([0.0; 3]);
+    let high = |x: usize| on.iter().filter(|&&i| i % W == x).count();
+    let (rim, body, neck) = (high(272), high(292), high(326));
+    assert!(rim > body && body > neck + 3 && neck > 4, "{rim} {body} {neck}");
+    // brass, with a bright line along it and a dark side
+    let red: Vec<u8> = (0..H).filter(|y| on.contains(&(y * W + 292))).map(|y| out[(y * W + 292) * 4]).collect();
+    let (dark, light) = (*red.iter().min().unwrap(), *red.iter().max().unwrap());
+    assert!(light > 230 && dark < 120, "{red:?}");
+    assert!(red[red.len() / 2] as i32 - *red.last().unwrap() as i32 > 60, "{red:?}");
+    // turned about its length it is the same
+    let near = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > 3).count();
+    assert!(near(&draw([1.1, 0.0, 0.0]).0, &out) < 40);
+    // upright, the mouth to the eye: a round edge about a dark hole; the other way up there is no hole
+    let up = std::f32::consts::FRAC_PI_2;
+    let hole = |out: &[u8], on: &[usize]| {
+        let top = on.iter().map(|i| i / W).min().unwrap();
+        (top..top + 12).map(|y| out[(y * W + 300) * 4]).min().unwrap()
+    };
+    let (mouth, base) = (draw([0.0, 0.0, up]), draw([0.0, 0.0, -up]));
+    assert!(hole(&mouth.0, &mouth.1) < 40 && hole(&base.0, &base.1) > 60, "{} {}", hole(&mouth.0, &mouth.1), hole(&base.0, &base.1));
+}
+
+#[test]
+fn a_small_cartridge_case_is_never_lost_between_the_pixels() {
+    let Some(mut g) = gpu() else { return };
+    let plain = convert(&mut g, &[GRAY as u8; W * H]);
+    for i in 0..24 {
+        let t = i as f32 * 0.37;
+        let s = Shard { size: 4.0, turn: [0.0, t, t * 2.0], round: 0.05, ..shard([300.0 + t, 140.0 + t], 150.0, 0.0) };
+        let n = changed(&with(&mut g, &FxFrame { shards: vec![s], ..frame() }), &plain).len();
+        assert!((2..14).contains(&n), "{i}: {n}");
+    }
 }
 
 #[test]

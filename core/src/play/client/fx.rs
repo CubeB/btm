@@ -169,6 +169,8 @@ const WAKES: Ranges<10> = [PLACE, PLACE, PLACE, PLACE, (0.0, 512.0), (0.0, 512.0
 const MARKS: Ranges<7> = [PLACE, PLACE, PLACE, PLACE, (0.0, 256.0), LENGTH, PART];
 const FLARES: Ranges<7> = [PLACE, PLACE, (0.0, 1024.0), LIGHT, LIGHT, LIGHT, LIGHT];
 const SHARDS: Ranges<11> = [PLACE, PLACE, HEIGHT, (0.0, 256.0), LENGTH, LENGTH, LENGTH, LIGHT, LIGHT, LIGHT, PART];
+/// As `SHARDS`, but for the last: how thick it is.
+const CASES: Ranges<11> = [PLACE, PLACE, HEIGHT, (0.0, 256.0), LENGTH, LENGTH, LENGTH, LIGHT, LIGHT, LIGHT, (0.05, 1.0)];
 const LIFTS: Ranges<2> = [(0.0, 65535.0), (0.0, 4096.0)];
 const TOPPLES: Ranges<5> = [(0.0, 65535.0), (0.0, 65535.0), (0.0, std::f64::consts::PI), LENGTH, PART];
 const PUFFS: Ranges<9> = [PLACE, PLACE, HEIGHT, (0.0, 1024.0), PART, LIGHT, LIGHT, LIGHT, LENGTH];
@@ -352,15 +354,17 @@ pub fn flare(c: C, a: &[Arg], _: &mut Enc) -> Out {
 }
 
 /// `over` says for each whether it is drawn over explosions.
-fn add_shards(c: C, new: &[[f32; 11]], over: impl Fn(usize) -> bool) -> Out {
+/// `case`: the last number is how thick a cartridge case is, not a plate's heat.
+fn add_shards(c: C, new: &[[f32; 11]], case: bool, over: impl Fn(usize) -> bool) -> Out {
     let k = asked(c)?;
+    let (heat, round) = if case { (0.0, 1.0) } else { (1.0, 0.0) };
     let mut i = 0..;
-    let make = |v: &[f32; 11]| Shard { x: v[0], y: v[1], h: v[2], size: v[3], turn: [v[4], v[5], v[6]], rgb: [v[7], v[8], v[9]], heat: v[10], over: i.next().is_some_and(&over) };
+    let make = |v: &[f32; 11]| Shard { x: v[0], y: v[1], h: v[2], size: v[3], turn: [v[4], v[5], v[6]], rgb: [v[7], v[8], v[9]], heat: v[10] * heat, round: v[10] * round, over: i.next().is_some_and(&over) };
     add(&mut k.shards, (k.who, &mut k.any), new, make)
 }
 
 pub fn shard(c: C, a: &[Arg], _: &mut Enc) -> Out {
-    add_shards(c, &[one(a, 0, &SHARDS, NONE)?], |_| super::api::flag(a, SHARDS.len()))
+    add_shards(c, &[one(a, 0, &SHARDS, NONE)?], false, |_| super::api::flag(a, SHARDS.len()))
 }
 
 pub fn shards(c: C, a: &[Arg], _: &mut Enc) -> Out {
@@ -377,11 +381,19 @@ pub fn shards(c: C, a: &[Arg], _: &mut Enc) -> Out {
     if length < new.len() {
         return bad(format!("argument {} is a shorter list than it should be", k + 1));
     }
-    add_shards(c, &new, |i| match a.get(k) {
+    add_shards(c, &new, false, |i| match a.get(k) {
         Some(Arg::Ints(v)) => v[i] != 0,
         Some(Arg::Floats(v)) => v[i] != 0.0,
         _ => super::api::flag(a, k),
     })
+}
+
+pub fn case(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    add_shards(c, &[one(a, 0, &CASES, NONE)?], true, |_| false)
+}
+
+pub fn cases(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    add_shards(c, &many(a, 0, &CASES, NONE)?, true, |_| false)
 }
 
 /// What the player's view doesn't show is left out at the frame's end (`moved::lifts`), and a script isn't told.

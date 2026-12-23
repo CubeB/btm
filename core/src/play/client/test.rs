@@ -748,6 +748,8 @@ fn flares_shards_and_craters_are_asked_for() {
            Fx.shard(12, 2, 3, 4, 5, 6, 7, 1, 1, 1, 0, true)
            Fx.shards({13, 14}, 2, 3, 4, 5, 6, 7, 1, 1, 1, 0, 2, {0, 1})
            Fx.shards({15, 16}, 2, 3, 4, 5, 6, 7, 1, 1, 1, 0, 1, true)
+           Fx.case(1, 2, 3, 4, 5, 6, 7, 1, 0.5, 0.25, 2)
+           Fx.cases({12, 13}, 2, 3, 4, 5, 6, 7, 1, 1, 1, {0, 0.25})
            Fx.mark('crater', 50, 60, nil, nil, 30, nil, 0.5)
            Fx.marks('crater', {51, 52}, 61, nil, nil, 30, 0, 1)
          end)",
@@ -756,9 +758,11 @@ fn flares_shards_and_craters_are_asked_for() {
     let fx = g.battle(1).unwrap();
     assert_eq!(g.said(2), ["main.lua:1: Fx.shards: argument 13 is a shorter list than it should be"]);
     assert_eq!(fx.flares[0], Flare { x: 200.0, y: 100.0, size: 1024.0, strength: 2.0, rgb: [1.0, 0.5, 0.25] });
-    assert_eq!((fx.flares.len(), g.said(1).len()), (64, 0));
-    assert_eq!(fx.shards[0], Shard { x: 1.0, y: 2.0, h: 3.0, size: 4.0, turn: [5.0, 6.0, 7.0], rgb: [1.0, 0.5, 0.25], heat: 1.0, over: false });
-    let over: Vec<_> = fx.shards[1..].iter().map(|s| (s.x, s.over)).collect();
+    assert_eq!((fx.flares.len(), g.said(1)), (64, Vec::<String>::new()));
+    assert_eq!(fx.shards[0], Shard { x: 1.0, y: 2.0, h: 3.0, size: 4.0, turn: [5.0, 6.0, 7.0], rgb: [1.0, 0.5, 0.25], heat: 1.0, over: false, round: 0.0 });
+    assert_eq!(fx.shards[7], Shard { heat: 0.0, round: 1.0, ..fx.shards[0] });
+    assert_eq!(fx.shards[8..].iter().map(|s| (s.x, s.heat, s.round)).collect::<Vec<_>>(), [(12.0, 0.0, 0.05), (13.0, 0.0, 0.25)]);
+    let over: Vec<_> = fx.shards[1..7].iter().map(|s| (s.x, s.over)).collect();
     assert_eq!(over, [(10.0, false), (11.0, false), (12.0, true), (13.0, false), (14.0, true), (15.0, true)]);
     assert_eq!(fx.shards[1..3].iter().map(|s| (s.x, s.h)).collect::<Vec<_>>(), [(10.0, 30.0), (11.0, 31.5)]);
     let crater = |x: f32, y: f32, alpha: f32| Mark { kind: MarkKind::Crater, a: [x, y], b: [x, y], half: 30.0, phase: 0.0, alpha };

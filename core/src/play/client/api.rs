@@ -306,6 +306,8 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Fx.flare", fx::flare),
     ("Fx.shard", fx::shard),
     ("Fx.shards", fx::shards),
+    ("Fx.case", fx::case),
+    ("Fx.cases", fx::cases),
     ("Fx.lift", fx::lift),
     ("Fx.topple", fx::topple),
     ("Fx.topples", fx::topples),

@@ -976,12 +976,18 @@ struct ShardOut {
     @location(0) @interpolate(flat) normal: vec3<f32>,
     @location(1) h: f32,
     @location(2) @interpolate(flat) rgb: vec4<f32>,
+    // of a cartridge case, on its own axes: the place on the box around it, the way from the eye and half its thickness; and its turn
+    @location(3) own: vec3<f32>,
+    @location(4) @interpolate(flat) ray: vec4<f32>,
+    @location(5) @interpolate(flat) turn: vec4<f32>,
 }
 
 struct ShardAt {
     // from its middle, on the map's axes
     p: vec3<f32>,
     n: vec3<f32>,
+    // and on its own
+    own: vec3<f32>,
 }
 
 fn turned_by(v: vec3<f32>, a: vec3<f32>) -> vec3<f32> {
@@ -992,7 +998,21 @@ fn turned_by(v: vec3<f32>, a: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(c.z * y.x - s.z * y.y, s.z * y.x + c.z * y.y, y.z);
 }
 
-fn shard_corner(i: u32, size: f32, turn: vec4<f32>, least: f32) -> ShardAt {
+// The other way around.
+fn turned_back(v: vec3<f32>, a: vec3<f32>) -> vec3<f32> {
+    let s = sin(a);
+    let c = cos(a);
+    let z = vec3<f32>(c.z * v.x + s.z * v.y, -s.z * v.x + c.z * v.y, v.z);
+    let y = vec3<f32>(c.y * z.x - s.y * z.z, z.y, s.y * z.x + c.y * z.z);
+    return vec3<f32>(y.x, c.x * y.y + s.x * y.z, -s.x * y.y + c.x * y.z);
+}
+
+// Half the thickness of a cartridge case; a small one is still seen.
+fn case_half(size: f32, heat: f32) -> f32 {
+    return max(size * -heat * 0.5, 0.75);
+}
+
+fn shard_corner(i: u32, size: f32, turn: vec4<f32>, heat: f32, least: f32) -> ShardAt {
     let face = i / 6u;
     var corners = array<u32, 6>(0u, 1u, 2u, 2u, 1u, 3u);
     let k = corners[i % 6u];
@@ -1012,17 +1032,80 @@ fn shard_corner(i: u32, size: f32, turn: vec4<f32>, least: f32) -> ShardAt {
     // torn: each of its four corners is as far out as chance has it
     let id = turn.w * 41.0 + v.x * 2.3 + v.z * 5.1;
     let torn = 0.55 + 0.45 * fract(sin(vec2<f32>(id, id + 7.7)) * 4375.85);
-    let half = vec3<f32>(size * 0.5 * torn.x, max(size * 0.05, 0.4), size * 0.34 * torn.y);
-    return ShardAt(turned_by(v * max(half, vec3<f32>(least, 0.4, least)), turn.xyz), turned_by(n, turn.xyz));
+    var half = vec3<f32>(size * 0.5 * torn.x, max(size * 0.05, 0.4), size * 0.34 * torn.y);
+    if (heat < 0.0) {
+        half = vec3<f32>(size * 0.5, vec2<f32>(case_half(size, heat)));
+    }
+    let own = v * max(half, vec3<f32>(least, 0.4, least));
+    return ShardAt(turned_by(own, turn.xyz), turned_by(n, turn.xyz), own);
 }
 
 @vertex
 fn shard_vs(@builtin(vertex_index) i: u32, @location(0) at: vec4<f32>, @location(1) turn: vec4<f32>, @location(2) rgb: vec4<f32>) -> ShardOut {
-    let c = shard_corner(i, at.w, turn, 0.6);
+    let c = shard_corner(i, at.w, turn, rgb.w, 0.6);
+    let ray = vec4<f32>(turned_back(-EYE, turn.xyz), case_half(at.w, rgb.w));
     if (dot(c.n, EYE) <= 0.0) {
-        return ShardOut(vec4<f32>(2.0, 2.0, 0.0, 1.0), c.n, 0.0, rgb);
+        return ShardOut(vec4<f32>(2.0, 2.0, 0.0, 1.0), c.n, 0.0, rgb, c.own, ray, vec4<f32>(turn.xyz, at.w));
     }
-    return ShardOut(place(at.xy + vec2<f32>(c.p.x, c.p.z - c.p.y * 0.5)), c.n, at.z + c.p.y, rgb);
+    return ShardOut(place(at.xy + vec2<f32>(c.p.x, c.p.z - c.p.y * 0.5)), c.n, at.z + c.p.y, rgb, c.own, ray, vec4<f32>(turn.xyz, at.w));
+}
+
+// The outline of a cartridge case along its length of 1 from the base: at the place x, the part y of half its thickness.
+const CASE_LINE = array<vec2<f32>, 7>(vec2<f32>(0.0, 1.0), vec2<f32>(0.07, 1.0), vec2<f32>(0.10, 0.80), vec2<f32>(0.14, 0.88), vec2<f32>(0.66, 0.80), vec2<f32>(0.78, 0.56), vec2<f32>(1.0, 0.54));
+
+struct CaseHit {
+    // how far along the ray, below 0 for none; the normal on its own axes; how much of its colour it has
+    far: f32,
+    n: vec3<f32>,
+    colour: f32,
+}
+
+// Where the ray from `o` along `d` meets a case `size` long, with its base at -x and its mouth at x.
+fn case_hit(o: vec3<f32>, d: vec3<f32>, size: f32, half: f32) -> CaseHit {
+    var hit = CaseHit(-1.0, vec3<f32>(0.0), 1.0);
+    var best = 1e9;
+    var line = CASE_LINE;
+    // a thick one is a gun's: it has hardly a neck
+    let straight = smoothstep(0.30, 0.42, half * 2.0 / size) * 0.75;
+    line[5].y = mix(line[5].y, 0.78, straight);
+    line[6].y = mix(line[6].y, 0.77, straight);
+    // its two ends
+    if (abs(d.x) > 1e-5) {
+        let side = -sign(d.x);
+        let t = (side * size * 0.5 - o.x) / d.x;
+        let p = o.yz + d.yz * t;
+        let r = length(p) / half;
+        let edge = select(1.0, line[6].y, side > 0.0);
+        if (r <= edge) {
+            best = t;
+            // the mouth is an edge about the dark; in the middle of the base is the cap
+            let c = select(select(0.8, 0.45, r > 0.26 && r < 0.40), select(1.0, 0.06, r < edge * 0.74), side > 0.0);
+            hit = CaseHit(t, vec3<f32>(side, 0.0, 0.0), c);
+        }
+    }
+    // and the cones between the places of its outline
+    for (var i = 0; i < 6; i++) {
+        let low = vec2<f32>((line[i].x - 0.5) * size, line[i].y * half);
+        let high = vec2<f32>((line[i + 1].x - 0.5) * size, line[i + 1].y * half);
+        let k = (high.y - low.y) / (high.x - low.x);
+        let r = low.y + k * (o.x - low.x);
+        let a = dot(d.yz, d.yz) - k * k * d.x * d.x;
+        let b = dot(o.yz, d.yz) - k * r * d.x;
+        let c = dot(o.yz, o.yz) - r * r;
+        let e = b * b - a * c;
+        if (e < 0.0 || abs(a) < 1e-6) {
+            continue;
+        }
+        let t = (-b - sign(a) * sqrt(e)) / a;
+        let x = o.x + d.x * t;
+        if (t < best && x >= low.x && x <= high.x) {
+            best = t;
+            let p = o.yz + d.yz * t;
+            // the groove above the rim is dark
+            hit = CaseHit(t, normalize(vec3<f32>(-k * length(p), p)), select(1.0, 0.5, i == 1 || i == 2));
+        }
+    }
+    return hit;
 }
 
 // Whether a picture of an explosion hides what flies at a pixel: how far off either is isn't known, so the explosion is the nearer one.
@@ -1060,18 +1143,40 @@ struct ShardPixel {
 
 @fragment
 fn shard_fs(i: ShardOut) -> ShardPixel {
-    let seen = shard_seen(vec2<i32>(i.pos.xy), i.h, i.rgb.z < 0.0);
+    let case_ = i.rgb.w < 0.0;
+    var normal = i.normal;
+    var h = i.h;
+    var own = 1.0;
+    if (case_) {
+        // from a place before all of it, so that the box around it needn't be exact
+        let back = i.turn.w * 2.0;
+        let hit = case_hit(i.own - i.ray.xyz * back, i.ray.xyz, i.turn.w, i.ray.w);
+        if (hit.far < 0.0) {
+            discard;
+        }
+        normal = turned_by(hit.n, i.turn.xyz);
+        h -= (hit.far - back) * EYE.y;
+        own = hit.colour;
+    }
+    let seen = shard_seen(vec2<i32>(i.pos.xy), h, i.rgb.z < 0.0);
     if (seen == 0u) {
         discard;
     }
     let sun = normalize(SUN);
-    let shine = pow(max(dot(i.normal, normalize(sun + EYE)), 0.0), 24.0);
-    var c = abs(i.rgb.rgb) * (0.40 + 0.75 * max(dot(i.normal, sun), 0.0)) + 0.35 * shine;
-    c = c * (1.0 - 0.5 * i.rgb.w) + glowing(i.rgb.w) * 1.3;
+    let shine = max(dot(normal, normalize(sun + EYE)), 0.0);
+    var c = abs(i.rgb.rgb);
+    if (case_) {
+        // polished: a bright line along it, and dark where it turns away
+        let away = smoothstep(0.05, 0.75, dot(normal, EYE));
+        c = (c * (0.14 + 0.95 * max(dot(normal, sun), 0.0)) * (0.35 + 0.65 * away) + vec3<f32>(1.0, 0.93, 0.72) * 0.85 * pow(shine, 14.0)) * own;
+    } else {
+        c = c * (0.40 + 0.75 * max(dot(normal, sun), 0.0)) + 0.35 * pow(shine, 24.0);
+        c = c * (1.0 - 0.5 * i.rgb.w) + glowing(i.rgb.w) * 1.3;
+    }
     if (seen == 1u) {
         c = vec3<f32>(luma(c) * 0.45);
     }
-    return ShardPixel(vec4<f32>(c, 1.0), vec4<f32>(i.normal.xz, i.h, MODEL));
+    return ShardPixel(vec4<f32>(c, 1.0), vec4<f32>(normal.xz, h, MODEL));
 }
 
 // What a hot one adds to the glow, whose picture is half as large.
@@ -1091,8 +1196,8 @@ struct PlateOut {
 
 // Among what flies in the field of what casts shadows: a texel is two pixels, and none is too small for one.
 @vertex
-fn plate_vs(@builtin(vertex_index) i: u32, @location(0) at: vec4<f32>, @location(1) turn: vec4<f32>) -> PlateOut {
-    let c = shard_corner(i, at.w, turn, 1.2);
+fn plate_vs(@builtin(vertex_index) i: u32, @location(0) at: vec4<f32>, @location(1) turn: vec4<f32>, @location(2) rgb: vec4<f32>) -> PlateOut {
+    let c = shard_corner(i, at.w, turn, rgb.w, 1.2);
     let p = (at.xy - origin() + vec2<f32>(0.0, at.z * 0.5) + c.p.xz) / u.size.zw;
     return PlateOut(vec4<f32>(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0), at.z + c.p.y);
 }

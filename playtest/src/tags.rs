@@ -462,7 +462,7 @@ impl<'a> Tags<'a> {
             puffs: fx.puffs.iter().map(|p| Puff { at: [p.x, p.y], h: p.h, radius: p.radius, alpha: p.alpha, rgb: p.rgb, seed: p.seed }).collect(),
             marks: fx.marks.iter().map(|m| Mark { kind: kind(m.kind), a: m.a, b: m.b, half: m.half, phase: m.phase, alpha: m.alpha }).collect(),
             flares: fx.flares.iter().map(|f| Flare { at: [f.x, f.y], size: f.size, strength: f.strength, rgb: f.rgb }).collect(),
-            shards: fx.shards.iter().map(|s| Shard { at: [s.x, s.y], h: s.h, size: s.size, turn: s.turn, rgb: s.rgb, heat: s.heat, over: s.over }).collect(),
+            shards: fx.shards.iter().map(|s| Shard { at: [s.x, s.y], h: s.h, size: s.size, turn: s.turn, rgb: s.rgb, heat: s.heat, over: s.over, round: s.round }).collect(),
             crisp: fx.crisp,
             shadows: fx.shadows.map(|s| Shadows { strength: s.strength, softness: s.softness, lights: s.lights }),
             shape: None,
