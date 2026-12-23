@@ -15,6 +15,9 @@ Every setting is on by default; with one off, its key does what the game does. A
 those of the categories `CTRL_W`, `CTRL_B` and `CTRL_F`; where the game's units have no such category, the mod goes by what a unit
 can do. A drag filter works a frame after the box, so the whole box is selected for one frame.
 
-To play it, put `mod.json` and `main.lua` in a mod store under their digests (`blobs/<first 2 hex digits>/<digest>`) and name
-the manifest's digest D in `--client-mod D`. A setting is given as `--client-setting D:drag_filter=0`. A change to the script changes its
-digest, which `mod.json` must then name.
+To play it, put it in a mod store and name the digest D that the tool prints in `--mod-store STORE --client-mod D`:
+
+    python3 -I tools/mod_store.py STORE mods/hotkeys
+
+A setting is given as `--client-setting D:drag_filter=0`. After a change to the script, run the tool
+with `--fix` before STORE, which corrects the digest in `mod.json`.

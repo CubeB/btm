@@ -11,7 +11,7 @@ give, and players with and without it play together. It was written from descrip
 
 To play it, put `mod.json` and `main.lua` in a mod store under their digests (`blobs/<first 2 hex digits>/<digest>`) and
 name the manifest's digest in `--client-mod`. A change to the script changes its digest, which `mod.json` must then name:
-`core/tests/hook_mod.rs` checks it.
+`python3 -I tools/mod_store.py --fix` corrects it, and `core/tests/client_mods.rs` checks it.
 
 ## Keys
 
@@ -39,6 +39,6 @@ Pick a building in the build menu, then:
 - Sites are tested as the game tests its own, against what stands on the map now, not against orders that wait in a queue.
 - A ring of a building type whose size doesn't divide the ring's side has gaps.
 - Only the first building of a line goes to the metal with the snap mod.
-- While the megamap covers the view, the figure has no outlines, only the number of sites beside the pointer.
+- A site that overlaps a building already waiting in the queue is as a Shift click there: that building is taken out, and none is added.
 - When Shift was held for an ordinary click before, letting it go during a drag ends the build mode, and the figure with it.
 - Placing a figure makes no sound: client Lua has none.
