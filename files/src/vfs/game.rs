@@ -290,21 +290,18 @@ impl GameFiles {
             let mut hidden = HashSet::new();
             let mut stack: Vec<(usize, Vec<u8>)> = vec![(0, Vec::new())];
             while let Some((dir, path)) = stack.pop() {
-                let Some(entries) = self
+                let Some(stored) = self
                     .archives
                     .get(at)
                     .and_then(|m| m.archive.tree().get(dir))
-                    .map(|d| &d.entries)
                 else {
                     continue;
                 };
-                for (n, entry) in entries.iter().enumerate() {
+                let on_disk = self.disk_names(if dir == 0 { None } else { Some(&path) });
+                for (n, entry) in stored.entries.iter().enumerate() {
+                    let folded = entry.name.to_ascii_lowercase();
                     // Only the last stored entry of a name is reached.
-                    let reached = !entries
-                        .iter()
-                        .skip(n + 1)
-                        .any(|later| fold_eq(&later.name, &entry.name));
-                    if !reached {
+                    if stored.find(&folded).map(|(last, _)| last) != Some(n) {
                         continue;
                     }
                     let mut full = path.clone();
@@ -315,7 +312,16 @@ impl GameFiles {
                     match entry.kind {
                         TreeKind::Dir(child) => stack.push((child, full)),
                         TreeKind::File(_) => {
-                            if self.held_before(at, &full) {
+                            // A name that is one plain component is on the disk only when
+                            // the disk's directory lists it, which spares a look at the disk
+                            // for each of an archive's thousands of files.
+                            let plain = !matches!(folded.as_slice(), b"" | b"." | b"..")
+                                && !folded.contains(&b'/')
+                                && !folded.contains(&b'\\');
+                            let maybe_on_disk = !plain || on_disk.contains(&folded);
+                            if (maybe_on_disk && self.disk_file(&full).is_some())
+                                || self.archived_before(at, &full)
+                            {
                                 hidden.insert((dir, n));
                             }
                         }
@@ -329,12 +335,30 @@ impl GameFiles {
         }
     }
 
-    /// Whether the disk or an archive before `at` holds a file at `path`.
-    fn held_before(&self, at: usize, path: &[u8]) -> bool {
-        if self.disk_file(path).is_some() {
-            return true;
+    /// Whether an archive before `at` holds a file at `path`.
+    fn archived_before(&self, at: usize, path: &[u8]) -> bool {
+        let folded = path.to_ascii_lowercase();
+        (0..at).any(|earlier| self.archive_file(earlier, &folded).is_some())
+    }
+
+    /// The names, in ASCII lower case, of the disk directory `path` reaches (`None` is the
+    /// game directory); none when there is no such directory.
+    fn disk_names(&self, path: Option<&[u8]>) -> HashSet<Vec<u8>> {
+        let dir = match path {
+            None => Some(self.root.clone()),
+            Some(path) => self.disk_path(path),
+        };
+        let Some(dir) = dir else {
+            return HashSet::new();
+        };
+        match std::fs::metadata(&dir) {
+            Ok(meta) if meta.is_dir() => self
+                .listing(&dir, &meta)
+                .iter()
+                .map(|(bytes, _)| bytes.to_ascii_lowercase())
+                .collect(),
+            _ => HashSet::new(),
         }
-        (0..at).any(|earlier| self.archive_file(earlier, path).is_some())
     }
 
     /// The loose file a name reaches: components split at `\` and `/`, each matched
@@ -372,20 +396,16 @@ impl GameFiles {
         Some(current)
     }
 
-    /// What `path` reaches in the archive at `at`: the directories before the last `\`
-    /// are looked up in turn, and the last stored entry of each name is taken.
-    fn archive_file(&self, at: usize, path: &[u8]) -> Option<HpiRecord> {
+    /// What a path reaches in the archive at `at`: the directories before the last `\`
+    /// are looked up in turn, and the last stored entry of each name is taken. `folded` is
+    /// the path in ASCII lower case.
+    fn archive_file(&self, at: usize, folded: &[u8]) -> Option<HpiRecord> {
         let mounted = self.archives.get(at)?;
         let tree = mounted.archive.tree();
         let mut dir = 0usize;
-        let mut components = path.split(|&b| b == b'\\').peekable();
+        let mut components = folded.split(|&b| b == b'\\').peekable();
         while let Some(component) = components.next() {
-            let entry = tree
-                .get(dir)?
-                .entries
-                .iter()
-                .rev()
-                .find(|e| fold_eq(&e.name, component))?;
+            let (_, entry) = tree.get(dir)?.find(component)?;
             match (entry.kind, components.peek().is_some()) {
                 (TreeKind::Dir(child), true) => dir = child,
                 (TreeKind::File(record), false) => return Some(record),
@@ -402,13 +422,8 @@ impl GameFiles {
             return Some(0);
         };
         let mut dir = 0usize;
-        for component in path.split(|&b| b == b'\\') {
-            let entry = tree
-                .get(dir)?
-                .entries
-                .iter()
-                .rev()
-                .find(|e| fold_eq(&e.name, component))?;
+        for component in path.to_ascii_lowercase().split(|&b| b == b'\\') {
+            let (_, entry) = tree.get(dir)?.find(component)?;
             match entry.kind {
                 TreeKind::Dir(child) => dir = child,
                 TreeKind::File(_) => return None,
@@ -426,8 +441,9 @@ impl GameFiles {
         if let Some(path) = self.disk_file(name) {
             return Some(Found::Loose(path));
         }
+        let folded = name.to_ascii_lowercase();
         (0..self.archives.len()).find_map(|at| {
-            self.archive_file(at, name)
+            self.archive_file(at, &folded)
                 .map(|record| Found::Archived(at, record))
         })
     }

@@ -188,6 +188,17 @@ pub struct Archive {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TreeDir {
     pub(crate) entries: Vec<TreeEntry>,
+    /// The last entry of each name, by the name in ASCII lower case.
+    last: HashMap<Vec<u8>, usize>,
+}
+
+impl TreeDir {
+    /// The entry a lookup of a name reaches, the last one stored, with its position.
+    /// `folded` is the name in ASCII lower case.
+    pub(crate) fn find(&self, folded: &[u8]) -> Option<(usize, &TreeEntry)> {
+        let at = *self.last.get(folded)?;
+        Some((at, self.entries.get(at)?))
+    }
 }
 
 /// One stored entry, with the name exactly as stored.
@@ -408,7 +419,16 @@ impl Archive {
             retail_entry_indices: &mut self.retail_entry_indices,
             tree: &mut self.tree,
         };
-        view.walk(&mut sink, root_offset)
+        view.walk(&mut sink, root_offset)?;
+        for dir in &mut self.tree {
+            dir.last = dir
+                .entries
+                .iter()
+                .enumerate()
+                .map(|(at, entry)| (entry.name.to_ascii_lowercase(), at))
+                .collect();
+        }
+        Ok(())
     }
 
     /// Retail enumeration: forward entry order inside the directories the backward

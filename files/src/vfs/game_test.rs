@@ -212,6 +212,48 @@ fn a_listing_leaves_out_the_hidden_files_and_keeps_the_directories() {
 }
 
 #[test]
+fn a_file_is_hidden_whatever_the_case_of_the_one_before_it() {
+    let dir = TempDir::new();
+    let first = archive(
+        &[("Units\\ArmCom.fbi", "1"), ("units\\corcom.fbi", "2")],
+        false,
+    );
+    let second = archive(
+        &[
+            ("units\\ARMCOM.FBI", "3"),
+            ("UNITS\\armpw.fbi", "4"),
+            ("units\\corak.fbi", "5"),
+            ("anims\\armpw.fbi", "6"),
+        ],
+        false,
+    );
+    write_file(dir.join("a.ccx"), &first);
+    write_file(dir.join("b.ccx"), &second);
+    std::fs::create_dir(dir.join("uNiTs")).unwrap();
+    write_file(dir.join("uNiTs").join("ArmPW.fbi"), "on the disk");
+    let mut files = GameFiles::new(dir.path());
+    files.mount();
+    let listed = |path: &[u8]| {
+        let all = files.find(path, 0, 1);
+        all.iter()
+            .map(|e| (String::from_utf8_lossy(&e.name).into_owned(), e.source))
+            .collect::<Vec<_>>()
+    };
+    let from = |at: usize, name: &str| (name.to_string(), FindSource::Archive(at));
+    assert_eq!(
+        listed(b"units\\*.fbi"),
+        [
+            from(0, "ArmCom.fbi"),
+            from(0, "corcom.fbi"),
+            from(1, "corak.fbi")
+        ]
+    );
+    // The disk has the name in another directory only.
+    assert_eq!(listed(b"anims\\*.fbi"), [from(1, "armpw.fbi")]);
+    assert_eq!(files.length_by_name(b"UNITS\\armpw.FBI"), 11);
+}
+
+#[test]
 fn a_tree_goes_depth_first_in_the_order_of_a_search() {
     let dir = TempDir::new();
     write_file(dir.join("units/arm.fbi"), "disk");
