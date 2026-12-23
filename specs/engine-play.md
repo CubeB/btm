@@ -29,7 +29,7 @@ skirmish, 3 for the multiplayer rules) are those of `kit:docs/sim-events.md`, Te
 | --- | --- |
 | The scenario | `CORE play --game DIR SCENARIO --out DIR`: `SCENARIO` is one of the kit's scenarios, `kit:reference/scenarios/<name>.txt` (`kit:docs/scenario-format.md`), `--game` is the retail game directory (read-only), `--out` is an empty directory the core writes into (`kit:docs/core-gate.md`, "The scenario mode") |
 | The game data | the files service, `kit:interfaces/files.h`, version 3.0; its behaviour is `kit:docs/files-gate.md` |
-| The presentation module | a module of `kit:interfaces/presentation.h`, version 1.17, loaded by the core when it has one (`kit:docs/module-abi.md`, section 17). A core with none writes `trace.txt` and `events.txt` only |
+| The presentation module | a module of `kit:interfaces/presentation.h`, version 1.20, loaded by the core when it has one (`kit:docs/module-abi.md`, section 17). A core with none writes `trace.txt` and `events.txt` only |
 | The modules | the core carries every module it runs, the presentation module included, inside its executable: the gate gives a core nothing but the executable, the game directory and one module for its `host` group (`kit:docs/core-gate.md`, "Running a core the gate doesn't trust"), and a live session is given the game directory alone |
 | The module's calls | `StartMatch`, `Pause`, `Speed`, `RestoreSpeed`, `Console`, `Send` and the others of `InterfaceCalls`, `CommandCalls`, `DisplayCalls` and `SoundCalls` |
 | In a live session: a clock, the player's input and the settings | 4.11 |
@@ -56,7 +56,7 @@ is `failed` for its whole scenario and its directory is not read, so a played ru
 
 ### The interfaces it names
 
-`kit:interfaces/presentation.h`, version 1.17: `PresentationLoad`, `PresentationFrameInput`, `PresentationMatch`,
+`kit:interfaces/presentation.h`, version 1.20: `PresentationLoad`, `PresentationFrameInput`, `PresentationMatch`,
 `PresentationEntries` and the four call tables. `kit:interfaces/view.h`, version 3.2: the view the frame carries.
 `kit:interfaces/sim_events.h`, version 1.0. `kit:interfaces/players.h`, version 5.5, `kit:interfaces/features.h`, version 5.2,
 `kit:interfaces/mission.h`, version 2.0 and `kit:interfaces/los_radar.h`, version 5.1: the load slots of 4.3. `kit:interfaces/host.h`,
@@ -168,9 +168,15 @@ spaces inside them are, so `campaign "Core Campaign - Core Contingency "` names 
    - setting a slot up zeroes its five per-slot arrays of 11 bytes, sets `type`, sets `allied[i]` and `alliedBy[i]` to 1, `ai` to 0,
      `index`, `rank` and `startPos` to *i*, `active` to 1, `alliance` to 5, `id` to *i*, `lobbyDataSynced` and
      `rejectReason` to 0, and, for a type of 1 or 2 in game types 1 and 2, `name` to `Player` for a human or `Arm` (side 0)
-     or `Core` (any other side) for a computer, and `fullName` to the same text. Each text ends with a terminator and
-     the bytes after it are not cleared: they are those of `Player <i> First` for `name` and `Player <i> Second` for
-     `fullName` (Q4). A slot of type 0 keeps both texts whole. The 30-byte fields are judged whole;
+     or `Core` (any other side) for a computer. In game types 1 and 2, setting a slot up ends by copying the text of `name`,
+     its terminator included, over the start of `fullName`, whatever the slot's type. A human or computer slot has just
+     had its `name` set, so both fields hold that text; each ends with a terminator and the bytes after it are not
+     cleared: they are those of `Player <i> First` for `name` and `Player <i> Second` for `fullName` (Q4). An open slot
+     below the player count (type 0) has its `name` left as the clear set it, `Player <i> First`, so its `fullName` becomes
+     `Player <i> First` too: the 14 characters and a terminator are written over `Player <i> Second`, the byte after them
+     was already that text's terminator and the rest is zero, so the two 30-byte fields are equal byte for byte. A slot at
+     or above the count is not set up and keeps `Player <i> Second`. Game type 3 makes no copy, and every slot keeps both
+     texts (item 7). The 30-byte fields are judged whole;
    - for a human or computer slot, `allied[k]` is set to 1 for each slot *k* below the count that is not open and has the
      same ally group, when the group is not 5. `alliedBy` is not set here (game types 1 and 2);
    - a slot of a human controller makes `playerIndex` and `localPlayer` that slot, and the last one wins until the next
@@ -197,7 +203,8 @@ spaces inside them are, so `campaign "Core Campaign - Core Contingency "` names 
    `allied` and `alliedBy` hold only the slot itself. Each slot's side and color are those of its `side` and `color` keys, or
    slot number modulo 2 for the side and the slot number for the color. The names follow the side (item 5's rule for game
    types 1 and 2: `Player` for slot 0, `Arm` or `Core` for slot 1). The local player is the scenario's `local_player`, or the
-   lowest named human slot, or 0, as item 6 says (slot 0 in every stored mission). A slot of 2 or above is not set up: type 0,
+   lowest named human slot, or 0, as item 6 says (slot 0 in every stored mission). With a count of 2, a slot of 2 or above is not set up (it keeps `Player <i> First` and
+   `Player <i> Second`): type 0,
    inactive, `index` 10, `id` -1, so a mission unit of player 3 or above ends the load with `Player number <n> invalid for
    unit <name>` (`kit:docs/scenario-format.md`, 3.3, has a scenario name a slot for every owner its mission uses; no stored scenario
    names slot 2 or above). The mission's own file gives every unit and start value.
@@ -1135,7 +1142,8 @@ own centre.
   by default). A slot at or above the count holds 0. The stored traces of `view-acid-plants` and of the `frontend-*` scenarios hash it; `kit:docs/scenario-format.md`, 3.2,
   says the same.
 - **Q4. Name tails.** A player record's name fields keep, past the end of their text, the bytes of `Player <i> First`
-  and `Player <i> Second`; they are hashed.
+  and `Player <i> Second`; they are hashed. The `fullName` of an open slot below the player count holds the text of its
+  `name` (4.2, item 5), so it keeps no tail of `Player <i> Second`: the two fields of such a slot are equal.
 - **Q5. Game type 3 draws before the skip.** The two `RandomInt` draws of a slot are made before the watching test, so a
   watching slot still moves the generator.
 - **Q6. The scripted lines run before each tick of a pass**, not the first.
@@ -1177,6 +1185,17 @@ own centre.
    byte at offset 7, `0 First` and a terminator, and `fullName` holding `Player` and a terminator, then, from offset 7,
    `0 Second` and a terminator. A computer slot 1 on side 0 has `Arm` and a terminator in `name` and in `fullName`, then, from the byte at
    offset 4, `er 1 First` and a terminator in `name` and `er 1 Second` and a terminator in `fullName`.
+9a. **An open slot's names.** In a game type 2 match of 4 slots where slots 2 and 3 are open
+   (`kit:reference/setup/frontend-skirmish.txt`: `player_slots 4`, only slots 0 and 1 named), `name` and `fullName` of slot 2 both
+   hold `Player 2 First`, a terminator and zeros (30 bytes each, equal), and slot 4, at the count, is not set up and keeps
+   `Player 4 First` in `name` and `Player 4 Second` in `fullName`. A view of such a match shows the same: in
+   `kit:reference/views/frontend-music-orders/21.bin`, a run with the same setup (`kit:reference/setup/frontend-music-orders.txt`),
+   `chatNames[2]` and `chatNames[3]` are `Player 2 First` and `Player 3 First`, `chatNames[4]` is `Player 4 Second`, and
+   `playerNames[2]` and `playerNames[4]` are `Player 2 First` and `Player 4 First` (`kit:docs/view.md`, `chatNames`).
+   `kit:reference/views/view-acid-plants/78.bin` (6 slots, slots 1 to 4 open) holds `Player <i> First` in `chatNames[1]`
+   to `chatNames[4]` and `Player <i> Second` in `chatNames[6]` to `chatNames[9]`. With these fields the `tick` row of tick 1 of
+   `frontend-skirmish` is 2fcf3937d6a667b1 (`kit:reference/traces/frontend-skirmish.txt`); with `fullName` of slots 2 and 3 left as
+   `Player <i> Second` it is 513c85ee62784fe9 (not a stored row: it is the row of the reference's tick 1 state with those two fields changed).
 10. **A pause.** `view-pause-pieces`: frame 168 (tick 165) lists the key; frame 169 runs tick 166 and the module calls `Pause(1)`
     in it; frames 170 to 174 run no tick (`steps` 0, tick 166). `166.5` is queued at the end of frame 173 and listed in 174, where
     the module calls `Pause(0)`; frame 175 runs tick 167.
@@ -1198,7 +1217,7 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 
 ## 8. Kit version
 
-Kit `interfaces-v235` and `reference-traces-v114`. Interfaces `presentation` 1.17, `view` 3.2, `players` 5.5, `features` 5.2,
+Kit `interfaces-v265` and `reference-traces-v126`. Interfaces `presentation` 1.20, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
 
-The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v249` and `reference-traces-v119`, presentation 1.20, which gives the module `MusicCalls` and the inputs `PRESENTATION_INPUT_TRACK_END` and, for the console's music commands, `PRESENTATION_INPUT_MUSIC_MODE`, `_MUSIC_PLAY` and `_MUSIC_STOP` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The frame time of 4.11, "Scrolling" (what the core passes in `frameTime` at the first `Frame` call and after it), is stated at the same pair. The group the core provides to the module, the manifest's `music` major and its nine signatures (4.12, "The groups the core provides"), is stated at the same pair. The cursor of a `Console` line (4.12, `Console`) is stated at `interfaces-v252` and `reference-traces-v120`. The loader's rules for the presentation module and the lines of a repeated or refused music call (4.12, "The groups the core provides" and "The music") are stated at `interfaces-v253` and `reference-traces-v120`. The pin above holds for the rest of this spec.
+The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v249` and `reference-traces-v119`, presentation 1.20, which gives the module `MusicCalls` and the inputs `PRESENTATION_INPUT_TRACK_END` and, for the console's music commands, `PRESENTATION_INPUT_MUSIC_MODE`, `_MUSIC_PLAY` and `_MUSIC_STOP` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The frame time of 4.11, "Scrolling" (what the core passes in `frameTime` at the first `Frame` call and after it), is stated at the same pair. The group the core provides to the module, the manifest's `music` major and its nine signatures (4.12, "The groups the core provides"), is stated at the same pair. The cursor of a `Console` line (4.12, `Console`) is stated at `interfaces-v252` and `reference-traces-v120`. The loader's rules for the presentation module and the lines of a repeated or refused music call (4.12, "The groups the core provides" and "The music") are stated at `interfaces-v253` and `reference-traces-v120`. The pin above holds for the whole of this spec; the earlier pairs named here say at which kit a passage was last stated, not a second pin.
