@@ -77,13 +77,6 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
             left_out.join("\n  ")
         ));
     }
-    if files.len() > MAX_PARTS {
-        return Err(format!(
-            "the archive has {} files, and a mod holds at most {MAX_PARTS}",
-            files.len()
-        ));
-    }
-
     // Every file is unpacked once before anything is written, so a refused archive leaves nothing in the store. The bytes
     // are not kept: the unpacked files together may be far larger than the archive.
     let unpack = |record: HpiRecord| {
@@ -110,6 +103,12 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
     left_out.append(&mut damaged);
     if files.is_empty() {
         return Err("the archive has no file to import".to_string());
+    }
+    if files.len() > MAX_PARTS {
+        return Err(format!(
+            "the archive has {} files, and a mod holds at most {MAX_PARTS}",
+            files.len()
+        ));
     }
 
     let mut parts = Vec::with_capacity(files.len());

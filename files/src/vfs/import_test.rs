@@ -172,6 +172,30 @@ fn a_file_that_cannot_be_unpacked_refuses_the_archive_unless_left_out() {
 }
 
 #[test]
+fn only_the_files_that_are_imported_count_against_the_limit() {
+    let dir = TempDir::new();
+    let files: Vec<ArchiveFile> = (0..4097)
+        .map(|n| ArchiveFile::new(format!("units\\U{n:04}.FBI"), "a unit"))
+        .collect();
+    let mut data = authored_archive(&files, true);
+    let store = dir.join("store");
+    let options = ImportOptions {
+        leave_out: true,
+        ..Default::default()
+    };
+    let patch = dir.join("patch.ufo");
+    write_file(&patch, &data);
+    let refused = import(&patch, &store, &options).unwrap_err();
+    assert!(refused.contains("at most 4096"), "{refused}");
+    assert!(!store.exists());
+    let at = data.windows(4).rposition(|w| w == b"SQSH").unwrap();
+    data[at] = b'X';
+    write_file(&patch, &data);
+    let made = import(&patch, &store, &options).unwrap();
+    assert_eq!((made.parts, made.left_out.len()), (4096, 1));
+}
+
+#[test]
 fn a_file_that_is_no_archive_and_a_bad_name_are_refused() {
     let dir = TempDir::new();
     write_file(dir.join("no.ufo"), "not an archive at all, only some text");
