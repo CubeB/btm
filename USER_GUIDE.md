@@ -122,9 +122,7 @@ These do one thing and exit. Each stands alone on the command line:
 
 [docs/multiplayer.md](docs/multiplayer.md) explains hosting, invite codes and firewalls.
 
-### Mods
-
-[Mods](#mods) explains these.
+### Mod flags
 
 | Flag | What it does |
 | --- | --- |
