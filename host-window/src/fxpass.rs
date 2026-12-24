@@ -280,16 +280,25 @@ fn ribbons(wakes: &[Wake]) -> Vec<f32> {
         let own: Vec<Section> = std::iter::once(section(&run[0], 0)).chain(run.iter().map(|w| section(w, 1))).collect();
         let ways: Vec<_> = own.windows(2).map(|w| unit(less(w[1].at, w[0].at))).collect();
         let bend = |i: usize| if i == 0 || i >= ways.len() { 0.0 } else { turn(ways[i - 1], ways[i]).abs() };
+        let lean = |i: usize| {
+            let (p, q) = (ways[i.saturating_sub(1)], ways[i.min(ways.len() - 1)]);
+            let part = |i: usize| long(less(own[i + 1].at, own[i].at));
+            let (a, b) = (part(i.saturating_sub(1)), part(i.min(ways.len() - 1)));
+            let k = a / (a + b).max(1e-3);
+            [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]
+        };
         let mut all = vec![own[0]];
         for (i, w) in own.windows(2).enumerate() {
             let steps = ((bend(i) + bend(i + 1)) / 0.16).ceil().clamp(1.0, 6.0) as usize;
-            // the curve through the four around it
-            let (p, q) = (own[i.saturating_sub(1)].at, own[(i + 2).min(own.len() - 1)].at);
+            let far = long(less(w[1].at, w[0].at));
+            // The curve's way at each end, as far as the piece is long: of the two pieces there the shorter says more, and neither
+            // makes the curve go back or past the end.
+            let (from, to) = (lean(i), lean(i + 1));
             for k in 1..=steps {
                 let t = k as f32 / steps as f32;
                 let curve = |k: usize| {
-                    let (a, b, c, d) = (p[k], w[0].at[k], w[1].at[k], q[k]);
-                    b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
+                    let (a, b, m, n) = (w[0].at[k], w[1].at[k], from[k] * far, to[k] * far);
+                    a + t * (m + t * (3.0 * (b - a) - 2.0 * m - n + t * (2.0 * (a - b) + m + n)))
                 };
                 let mix = |a: f32, b: f32| a + (b - a) * t;
                 let at = if k == steps { w[1].at } else { [curve(0), curve(1)] };
@@ -298,31 +307,43 @@ fn ribbons(wakes: &[Wake]) -> Vec<f32> {
         }
         let ways: Vec<_> = all.windows(2).map(|w| less(w[1].at, w[0].at)).collect();
         let n = all.len();
-        // the room to the left and to the right of each section
+        // How far along each section is, and the way the ribbon goes there. It is taken over a stretch as long as half the ribbon is
+        // wide, as places in whole pixels turn at every joint and a boat's newest piece is short.
+        let mut far = vec![0.0; n];
+        (1..n).for_each(|i| far[i] = far[i - 1] + long(ways[i - 1]));
+        let place = |v: f32| {
+            let i = far.partition_point(|&f| f < v).clamp(1, n - 1);
+            let t = ((v - far[i - 1]) / (far[i] - far[i - 1]).max(1e-3)).clamp(0.0, 1.0);
+            [0, 1].map(|k| all[i - 1].at[k] + ways[i - 1][k] * t)
+        };
+        let heads: Vec<_> = (0..n)
+            .map(|i| {
+                let reach = (all[i].half * 0.5).clamp(3.0, 24.0);
+                let d = unit(less(place(far[i] + reach), place(far[i] - reach)));
+                if d == [0.0; 2] { unit(ways[i.min(n - 2)]) } else { d }
+            })
+            .collect();
+        // The room to the left and to the right of each section: as wide as the inner end still goes ahead to the next one.
         let mut room = vec![[f32::MAX; 2]; n];
-        for i in 1..n - 1 {
-            let a = turn(ways[i - 1], ways[i]);
-            if a.abs() > 1e-3 {
-                room[i][(a > 0.0) as usize] = 0.4 * (long(ways[i - 1]) + long(ways[i])) / a.abs();
+        for i in 1..n {
+            let (p, q) = (heads[i - 1], heads[i]);
+            let a = turn(p, q);
+            let ahead = unit([p[0] + q[0], p[1] + q[1]]);
+            let on = (ways[i - 1][0] * ahead[0] + ways[i - 1][1] * ahead[1]).max(0.0);
+            if a.abs() > 1e-4 {
+                let k = (a > 0.0) as usize;
+                let most = 0.4 * on / (a.abs() * 0.5).sin();
+                [i - 1, i].iter().for_each(|&j| room[j][k] = room[j][k].min(most));
             }
         }
         for (i, j) in (1..n).map(|i| (i, i - 1)).chain((0..n - 1).rev().map(|i| (i, i + 1))) {
-            let far = 0.5 * long(ways[i.min(j)]);
-            (0..2).for_each(|k| room[i][k] = room[i][k].min(room[j][k] + far));
+            let more = 0.5 * long(ways[i.min(j)]);
+            (0..2).for_each(|k| room[i][k] = room[i][k].min(room[j][k] + more));
         }
-        let total: f32 = ways.iter().map(|w| long(*w)).sum();
         let ahead = all[0].height + all[0].foam < all[n - 1].height + all[n - 1].foam;
-        let mut gone = 0.0;
         let mut last = None;
         for (i, c) in all.iter().enumerate() {
-            let (p, q) = (unit(ways[i.saturating_sub(1)]), unit(ways[i.min(n - 2)]));
-            // the way across is square to the mean of the two directions
-            let s = [p[0] + q[0], p[1] + q[1]];
-            let d = if long(s) > 0.2 { unit(s) } else { q };
-            if i > 0 {
-                gone += long(ways[i - 1]);
-            }
-            let along = if ahead { total - gone } else { gone };
+            let (d, along) = (heads[i], if ahead { far[n - 1] - far[i] } else { far[i] });
             let ends = [-1.0f32, 1.0].map(|v| {
                 let r = c.half.min(room[i][(v > 0.0) as usize]) * v;
                 [c.at[0] - d[1] * r, c.at[1] + d[0] * r, v, along, c.half, c.height, c.foam]

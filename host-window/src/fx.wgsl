@@ -121,6 +121,11 @@ fn dimmed(c: vec3<f32>, seen: u32) -> vec3<f32> {
     return c;
 }
 
+// A colour as the fog of war shows it where nothing sees the place now: the mean of its three parts, as the game's gray table has it.
+fn as_seen(c: vec3<f32>, seen: u32) -> vec3<f32> {
+    return select(c, vec3<f32>((c.r + c.g + c.b) / 3.0), seen == 1u);
+}
+
 // ---- the web: a tile of 24 by 24 cells of two moving fields of points, and for each how far the nearest edge between two of its
 // cells is. The lines are drawn from it where the tile is read, as wide in pixels whatever the size of a cell.
 
@@ -461,8 +466,9 @@ fn waves(@builtin(position) pos: vec4<f32>) -> Waves {
 
 // The coast in the map's own colours: wet ground, clear water with the ground showing through it, then the water's own colour, which
 // gets deeper far out. `c` is the picture there, `mean` that without its grain. The painted shore isn't quite where the heights have
-// it, so what is painted as water on low ground near the shore becomes wet ground too.
-fn coast(c: vec3<f32>, mean: vec3<f32>, m: vec2<f32>, shape: vec2<f32>, p: vec2<i32>) -> vec3<f32> {
+// it, so what is painted as water on low ground near the shore becomes wet ground too. Under the gray of the fog of war the picture is
+// gray, and so is the coast: the same colours, each as the gray of the game's table.
+fn coast(c: vec3<f32>, mean: vec3<f32>, m: vec2<f32>, shape: vec2<f32>, p: vec2<i32>, seen: u32) -> vec3<f32> {
     let s = soft_shore(m, shape);
     let uv = m / u.camera.zw;
     let sea = textureSampleLevel(sea_tex, smooth_clamp, uv, 0.0);
@@ -475,14 +481,16 @@ fn coast(c: vec3<f32>, mean: vec3<f32>, m: vec2<f32>, shape: vec2<f32>, p: vec2<
     let f = noise(m / 43.0);
     let d = s.x + ((n.x - 0.5) * 26.0 + (f.y - 0.5) * 12.0) * smoothstep(-26.0, 30.0, s.x);
     // more than grain is the edge of what is painted there
+    let shown_beach = as_seen(beach.rgb, seen);
+    let shown_sea = as_seen(sea.rgb, seen);
     let grain = clamp(c - mean, vec3<f32>(-0.07), vec3<f32>(0.07));
     // ground under water: a little of its hue goes, so that a meadow's shore isn't a meadow
     let ground = mix(beach.rgb, luma(beach.rgb) * vec3<f32>(1.10, 1.0, 0.82), 0.35 * (1.0 - smoothstep(0.55, 0.8, luma(beach.rgb))));
     let wet_ground = ground * vec3<f32>(0.80, 0.80, 0.79);
     if (d <= 0.0) {
         let low = (1.0 - smoothstep(10.0, 22.0, -s.y)) * smoothstep(-50.0, -34.0, s.x);
-        let way = sea.rgb - beach.rgb;
-        let is_water = smoothstep(0.12, 0.32, dot(mean - beach.rgb, way) / max(dot(way, way), 0.002)) * low;
+        let way = shown_sea - shown_beach;
+        let is_water = smoothstep(0.12, 0.32, dot(mean - shown_beach, way) / max(dot(way, way), 0.002)) * low;
         // the wet rim, uneven, and only where the shore is flat
         let wander = (n.z - 0.5) * 14.0 + (f.x - 0.5) * 10.0;
         let rim = smoothstep(-11.0, -1.0, d + wander) * low * mix(0.45, 1.0, beach.a);
@@ -491,14 +499,15 @@ fn coast(c: vec3<f32>, mean: vec3<f32>, m: vec2<f32>, shape: vec2<f32>, p: vec2<
             // the ground from a little further inland, where it is ground there
             let up = vec2<f32>(shore(m + vec2<f32>(8.0, 0.0)).x - shore(m - vec2<f32>(8.0, 0.0)).x, shore(m + vec2<f32>(0.0, 8.0)).x - shore(m - vec2<f32>(0.0, 8.0)).x);
             let q = p - vec2<i32>(normalize(up + vec2<f32>(1e-4)) * 28.0 * u.fine.x);
-            var there = beach.rgb;
-            if (ground_at(q)) {
+            var there = shown_beach;
+            // and seen as well as this place is
+            if (ground_at(q) && (mask_at(q) & 3u) == seen) {
                 let found = textureLoad(scene_tex, q, 0).rgb;
-                there = mix(found, there, smoothstep(0.12, 0.32, dot(found - beach.rgb, way) / max(dot(way, way), 0.002)));
+                there = mix(found, there, smoothstep(0.12, 0.32, dot(found - shown_beach, way) / max(dot(way, way), 0.002)));
             }
             land = mix(c, there, is_water);
         }
-        return mix(c, land * mix(vec3<f32>(1.0), vec3<f32>(0.78, 0.79, 0.81), rim), part);
+        return mix(c, land * mix(vec3<f32>(1.0), as_seen(vec3<f32>(0.78, 0.79, 0.81), seen), rim), part);
     }
     // how much water the light goes through: cliffs drop off at once
     let way = d * mix(1.9, 1.0, beach.a) + clamp(s.y - 12.0, 0.0, 40.0) * 0.35;
@@ -506,13 +515,13 @@ fn coast(c: vec3<f32>, mean: vec3<f32>, m: vec2<f32>, shape: vec2<f32>, p: vec2<
     let own = sea.rgb;
     let shallow = min(own * vec3<f32>(0.95, 1.45, 1.22) + vec3<f32>(0.03, 0.13, 0.10), vec3<f32>(1.0));
     let body = mix(shallow, own, smoothstep(8.0, 95.0, way + (n.w - 0.5) * 22.0));
-    let clean = wet_ground * through + body * (1.0 - through);
+    let clean = as_seen(wet_ground * through + body * (1.0 - through), seen);
     // out of the shallows the map's own painting comes back
     let near = 1.0 - smoothstep(80.0, 250.0, way);
-    let deeper = mix(vec3<f32>(1.0), vec3<f32>(0.66, 0.74, 0.86), far_out(s) * (0.75 + 0.5 * (n.y - 0.5)));
+    let deeper = mix(vec3<f32>(1.0), as_seen(vec3<f32>(0.66, 0.74, 0.86), seen), far_out(s) * (0.75 + 0.5 * (n.y - 0.5)));
     // Specks and faint edges in the painting go into the sea's own colour; what stands out from it more, as a reef does, stays.
-    let off = abs(mean - own);
-    let calm = mix(own, mean, smoothstep(0.07, 0.17, max(off.r, max(off.g, off.b))));
+    let off = abs(mean - shown_sea);
+    let calm = mix(shown_sea, mean, smoothstep(0.07, 0.17, max(off.r, max(off.g, off.b))));
     let open = mix(mean, calm, 0.92);
     return mix(c, mix(open, clean, 0.94 * near) * deeper + grain * mix(0.10, 0.45, near), part);
 }
@@ -572,8 +581,8 @@ fn water(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             mean = sum / all_;
             c = mix(c, mean, 0.72 * min(u.water.y, 1.0) * wet);
         }
-        if (beach && seen != 1u) {
-            c = coast(c, mean, m, s, p);
+        if (beach) {
+            c = coast(c, mean, m, s, p, seen);
         }
     }
     if (wet > 0.0) {

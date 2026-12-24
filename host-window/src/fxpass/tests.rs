@@ -191,6 +191,38 @@ fn a_blue_sea_gets_a_soft_coast_and_acid_none() {
 }
 
 #[test]
+fn the_coast_is_soft_and_gray_under_the_gray_fog() {
+    let Some(mut g) = gpu() else { return };
+    let (sea, sand) = ([30u8, 60, 140], [210u8, 190, 150]);
+    let gray = |c: [u8; 3]| [((c[0] as u32 + c[1] as u32 + c[2] as u32) / 3) as u8; 3];
+    let mut colours = vec![0u8; 1024];
+    for (i, c) in [sea, sand, gray(sea), gray(sand)].iter().enumerate() {
+        colours[4 * i + 4..4 * i + 7].copy_from_slice(c);
+    }
+    // the fog lies over the lower half
+    let fog = |i: usize| i / W >= 150;
+    let pix: Vec<u8> = (0..W * H).map(|i| (i % W >= 272) as u8 + 1 + 2 * fog(i) as u8).collect();
+    g.resize((W as u32, H as u32));
+    g.upload_palette(&colours);
+    g.upload_frame(&pix, None);
+    g.convert_frame();
+    let mut fx = FxFrame { ground: painted(60, sea, sand), camera: (816, 60), water: Some(Water { caustics: 0.0, surf: 0.0, ..WATER }), ..frame() };
+    for i in (0..W * H).filter(|&i| inside(i) && fog(i)) {
+        fx.mask[i] = SEEN_DIM | GROUND;
+    }
+    let v = with(&mut g, &fx);
+    let column = |x: usize, rows: std::ops::Range<usize>| -> [f32; 3] { [0, 1, 2].map(|k| rows.clone().map(|y| v[(y * W + x) * 4 + k] as f32).sum::<f32>() / rows.len() as f32) };
+    let dim = |x: usize| column(x, 156..260);
+    let step = (180..330).map(|x| (dim(x)[0] - dim(x + 2)[0]).abs()).fold(0.0, f32::max);
+    assert!(step < 25.0, "{step}");
+    for x in 135..390 {
+        let (c, d) = (column(x, 100..148), dim(x));
+        assert!(d.iter().all(|v| (v - d[0]).abs() < 1.5), "{x}: {d:?} isn't gray");
+        assert!(((c[0] + c[1] + c[2]) / 3.0 - d[0]).abs() < 22.0, "{x}: {c:?} beside {d:?}");
+    }
+}
+
+#[test]
 fn the_caustics_are_in_the_shallows_and_not_over_the_deep() {
     let Some(mut g) = gpu() else { return };
     let plain = convert(&mut g, &[60; W * H]);
@@ -206,6 +238,55 @@ fn the_caustics_are_in_the_shallows_and_not_over_the_deep() {
     assert!(shallow > deep * 4, "{shallow} {deep}");
 }
 
+/// How many of a ribbon's triangles lie the wrong way round.
+fn folds(v: &[f32]) -> usize {
+    let side = |t: &[f32]| (t[7] - t[0]) * (t[15] - t[1]) - (t[8] - t[1]) * (t[14] - t[0]);
+    v.chunks(42).filter(|p| side(&p[..21]) > 0.01 || side(&p[21..42]) > 0.01).count()
+}
+
+/// The narrowest that a ribbon through these places is to one side of its middle, of what it was asked to be.
+fn narrowest(at: &[[f32; 2]], half: f32) -> f32 {
+    let wakes: Vec<Wake> = at.windows(2).map(|p| Wake { a: p[0], b: p[1], half: [half; 2], height: [0.5; 2], foam: [0.5; 2] }).collect();
+    let v = super::ribbons(&wakes);
+    assert_eq!(folds(&v), 0);
+    // the ends of a section, and the middle between them, which is on the way through the places
+    let near = |p: [f32; 2]| {
+        let to = |a: [f32; 2], b: [f32; 2]| {
+            let (d, e) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+            let t = ((d[0] * e[0] + d[1] * e[1]) / (d[0] * d[0] + d[1] * d[1])).clamp(0.0, 1.0);
+            ((e[0] - d[0] * t).powi(2) + (e[1] - d[1] * t).powi(2)).sqrt()
+        };
+        at.windows(2).map(|w| to(w[0], w[1])).fold(f32::MAX, f32::min)
+    };
+    v.chunks(7).map(|c| near([c[0], c[1]])).fold(f32::MAX, f32::min) / half
+}
+
+#[test]
+fn a_wake_keeps_its_width_where_short_pieces_join_long_ones() {
+    // the newest piece at the boat, from next to nothing to a whole one, before a long one at a slant
+    for k in 1..40 {
+        let head = k as f32 * 0.6;
+        let width = narrowest(&[[0.0, 0.0], [head, 0.0], [head + 38.0, 20.0], [head + 80.0, 40.0]], 40.0);
+        assert!(width > 0.8, "{head}: {width}");
+    }
+    // the curve doesn't go back or past its pieces
+    let at = [[0.0f32, 0.0], [2.0, 0.0], [40.0, 20.0]];
+    let wakes: Vec<Wake> = at.windows(2).map(|p| Wake { a: p[0], b: p[1], half: [1.0; 2], height: [0.5; 2], foam: [0.5; 2] }).collect();
+    let v = super::ribbons(&wakes);
+    let middles: Vec<f32> = v.chunks(42).map(|p| (p[14] + p[35]) / 2.0).collect();
+    assert!(middles.windows(2).all(|w| w[1] > w[0]) && middles.iter().all(|x| (0.0..=40.0).contains(x)), "{middles:?}");
+}
+
+#[test]
+fn a_slow_boats_wake_is_not_pinched_by_whole_pixels() {
+    // places a few pixels apart on straight ways of several slopes, each rounded to a whole pixel
+    for slope in [0.0f32, 0.1, 0.25, 0.4, 0.7, 1.0] {
+        let at: Vec<[f32; 2]> = (0..30).map(|i| [(i * 4) as f32, (i as f32 * 4.0 * slope).round()]).collect();
+        let width = narrowest(&at, 30.0);
+        assert!(width > 0.85, "{slope}: {width}");
+    }
+}
+
 #[test]
 fn a_wake_goes_round_a_bend_in_one_piece() {
     // five pieces that turn right round by a quarter each, wider than there is room for
@@ -214,12 +295,7 @@ fn a_wake_goes_round_a_bend_in_one_piece() {
     let v = super::ribbons(&wakes);
     let corners: Vec<&[f32]> = v.chunks(7).collect();
     assert!(corners.len() > at.len() * 6 && corners.len().is_multiple_of(6));
-    for piece in corners.chunks(6) {
-        let side = |a: &[f32], b: &[f32], c: &[f32]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-        // both triangles lie the same way round: the ribbon isn't folded over
-        let (one, two) = (side(piece[0], piece[1], piece[2]), side(piece[3], piece[4], piece[5]));
-        assert!(one <= 0.01 && two <= 0.01, "{one} {two}");
-    }
+    assert_eq!(folds(&v), 0);
     for two in corners.chunks(6).collect::<Vec<_>>().windows(2) {
         assert_eq!((two[0][2], two[0][5]), (two[1][0], two[1][1]), "a gap");
     }
