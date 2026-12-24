@@ -1248,8 +1248,8 @@ fn case_vs(@builtin(vertex_index) i: u32, @location(0) at: vec4<f32>, @location(
     return CaseOut(place(at.xy + along * p.x + vec2<f32>(-along.y, along.x) * p.y), p, rgb, vec3<f32>(size, at.z), along);
 }
 
-@fragment
-fn case_fs(i: CaseOut) -> @location(0) vec4<f32> {
+// Along it from its base, how far across it (its edges are at -1 and 1), and whether it is in the groove.
+fn case_outline(i: CaseOut) -> vec3<f32> {
     let long = i.size.x * 2.0;
     let x = i.at.x + i.size.x;
     let slim = 1.0 - smoothstep(0.30, 0.42, i.size.y / i.size.x);
@@ -1258,7 +1258,15 @@ fn case_fs(i: CaseOut) -> @location(0) vec4<f32> {
     let groove = x >= rim && x < rim + 0.06 * long;
     var half = mix(0.90, 0.82, x / long) - mix(0.04, 0.26, slim) * smoothstep(0.66, 0.78, x / long);
     half = select(select(half, 0.80, groove), 1.0, x < rim);
-    let v = i.at.y / max(half * i.size.y, 0.75);
+    return vec3<f32>(x, i.at.y / max(half * i.size.y, 0.75), select(0.0, 1.0, groove));
+}
+
+@fragment
+fn case_fs(i: CaseOut) -> @location(0) vec4<f32> {
+    let long = i.size.x * 2.0;
+    let o = case_outline(i);
+    let x = o.x;
+    let v = o.y;
     if (abs(v) > 1.0) {
         discard;
     }
@@ -1271,7 +1279,7 @@ fn case_fs(i: CaseOut) -> @location(0) vec4<f32> {
     let light = normalize(vec3<f32>(-0.55, -0.60, 0.75));
     let shine = pow(max(dot(n, normalize(light + vec3<f32>(0.0, 0.0, 1.0))), 0.0), 14.0);
     var c = i.rgb.rgb * (0.18 + 0.85 * max(dot(n, light), 0.0)) + vec3<f32>(1.0, 0.93, 0.72) * 0.7 * shine;
-    if (groove) {
+    if (o.z != 0.0) {
         c *= 0.5;
     }
     // the open mouth
@@ -1282,6 +1290,18 @@ fn case_fs(i: CaseOut) -> @location(0) vec4<f32> {
         c = vec3<f32>(luma(c) * 0.45);
     }
     return vec4<f32>(c, 1.0) * i.rgb.w;
+}
+
+// Its shape, so that the ground's marks and shadows and the water's colour are not laid over it. A shape can't be half there: as a
+// case fades, more and more of its pixels (always the same ones, whatever its turn) are again what is under it.
+@fragment
+fn case_shape(i: CaseOut) -> @location(0) vec4<f32> {
+    let cell = floor(i.at * u.fine.x);
+    let first = fract(sin(dot(cell, vec2<f32>(12.9898, 78.233))) * 43758.547);
+    if (abs(case_outline(i).y) > 1.0 || i.rgb.w <= first || shard_seen(vec2<i32>(i.pos.xy), i.size.z) == 0u) {
+        discard;
+    }
+    return vec4<f32>(EYE.xz, i.size.z, MODEL);
 }
 
 // The picture as it is, to draw on.

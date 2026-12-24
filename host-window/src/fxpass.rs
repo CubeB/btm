@@ -707,6 +707,7 @@ impl FxPass {
             ("shard_fs", "shard_vs", HDR, None, Some(vertices(48, S::Instance, &shard))),
             ("shard_hot", "shard_vs", HDR, add, Some(vertices(48, S::Instance, &shard))),
             ("case_fs", "case_vs", HDR, over, Some(vertices(40, S::Instance, &case))),
+            ("case_shape", "case_vs", HDR, None, Some(vertices(40, S::Instance, &case))),
             ("plate_fs", "plate_vs", HDR, most, Some(vertices(48, S::Instance, &shard))),
             ("flare_fs", "flare_vs", HDR, add, Some(vertices(32, S::Instance, &light))),
             ("puff_fs", "puff_vs", HDR, over, Some(vertices(56, S::Instance, &puff))),
@@ -718,7 +719,7 @@ impl FxPass {
             ("paint", "vs", F::Rgba8Unorm, None, None),
             ("move_view", "vs", F::Rgba8Unorm, None, None),
         ] {
-            let strip = matches!(name, "ring_fs" | "many_fs" | "light_fs" | "mark_fs" | "crater_fs" | "puff_fs" | "flare_fs" | "case_fs");
+            let strip = matches!(name, "ring_fs" | "many_fs" | "light_fs" | "mark_fs" | "crater_fs" | "puff_fs" | "flare_fs" | "case_fs" | "case_shape");
             let target = Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL });
             let targets = [target.clone(), target];
             let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -827,7 +828,7 @@ impl FxPass {
         // the bindings a pipeline has are those its shaders use
         let (uniform, wrap, clamp) = match d.pipe {
             "paint" | "keep" => (false, false, false),
-            "web" | "ring_fs" | "many_fs" | "shard_fs" | "shard_hot" | "case_fs" | "plate_fs" | "flare_fs" => (true, false, false),
+            "web" | "ring_fs" | "many_fs" | "shard_fs" | "shard_hot" | "case_fs" | "case_shape" | "plate_fs" | "flare_fs" => (true, false, false),
             "shape" | "shade" | "bed" | "light_fs" => (true, false, true),
             "puff_fs" | "mark_fs" | "crater_fs" => (true, true, false),
             "surf" | "waves" | "water" => (true, true, true),
@@ -1154,8 +1155,10 @@ impl FxPass {
             self.draw_on(device, e, Draw { pipe: "shard_fs", on: &s.scene, and: Some(&s.shape), clear: false, scissor: area_fine, reads: &[(3, &s.mask), (15, pixels)], of: Some((b, 36, count)) });
         }
         if let Some(b) = &brass {
-            let of = Some((b, 4, fx.cases.len() as u32));
-            self.draw_on(device, e, Draw { pipe: "case_fs", on: &s.scene, and: None, clear: false, scissor: area_fine, reads: &[(3, &s.mask), (15, pixels)], of });
+            for (pipe, on) in [("case_fs", &s.scene), ("case_shape", &s.shape)] {
+                let of = Some((b, 4, fx.cases.len() as u32));
+                self.draw_on(device, e, Draw { pipe, on, and: None, clear: false, scissor: area_fine, reads: &[(3, &s.mask), (15, pixels)], of });
+            }
         }
         if sun.is_some() {
             let reads = [(14, relief.unwrap_or(blank)), (16, cast), (17, reach), (18, &s.shape)];

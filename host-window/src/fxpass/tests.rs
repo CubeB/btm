@@ -801,6 +801,36 @@ fn a_cartridge_case_is_behind_explosions_and_higher_models_and_over_wreckage() {
 }
 
 #[test]
+fn what_is_laid_on_the_ground_and_the_water_is_not_laid_on_a_cartridge_case() {
+    let Some(mut g) = gpu() else { return };
+    let plain = convert(&mut g, &[GRAY as u8; W * H]);
+    let tread = Mark { kind: MarkKind::Tread, a: [250.0, 155.0], b: [395.0, 155.0], half: 14.0, phase: 0.0, alpha: 1.0 };
+    let sun = Shadows { strength: 1.0, softness: 3.0, lights: false };
+    // on a tread mark, high over the wall's shadow, and over a boat's on the bed of water that has no effects of its own
+    let cases = [
+        ("mark", FxFrame { marks: vec![tread], ..frame() }, case([300.0, 155.0], 26.0)),
+        ("shadow", FxFrame { shadows: Some(sun), ..wall() }, case([364.0, 158.0], 26.0)),
+        ("water", over_sea(|_| 40, 106, 180), case([228.0, 132.0], 14.0)),
+    ];
+    for (name, under, c) in cases {
+        let alone = with(&mut g, &FxFrame { cases: vec![c], ..frame() });
+        let on = changed(&alone, &plain);
+        let without = with(&mut g, &under);
+        let mut at = |alpha| with(&mut g, &FxFrame { cases: vec![Case { alpha, ..c }], ..under.clone() });
+        let red = |v: &[u8]| on.iter().map(|&i| v[i * 4] as f32).sum::<f32>() / on.len() as f32;
+        // the test is of a place that is darker than the picture
+        assert!(red(&without) < GRAY as f32 * 0.85, "{name}: {}", red(&without));
+        let full = at(1.0);
+        assert!(on.iter().all(|&i| (0..3).all(|k| full[i * 4 + k].abs_diff(alone[i * 4 + k]) <= 1)), "{name}");
+        assert!(at(0.0).iter().zip(&without).all(|(a, b)| a.abs_diff(*b) <= 1), "{name}");
+        // it goes in small steps
+        let steps: Vec<f32> = (0..=10).map(|k| red(&at(k as f32 / 10.0))).collect();
+        let whole = steps[10] - steps[0];
+        assert!(whole > 10.0 && steps.windows(2).all(|w| (w[1] - w[0]).abs() < whole * 0.25), "{name}: {steps:?}");
+    }
+}
+
+#[test]
 fn hot_wreckage_glows() {
     let Some(mut g) = gpu() else { return };
     convert(&mut g, &[10; W * H]);
